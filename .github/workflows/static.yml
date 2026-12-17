@@ -1,41 +1,104 @@
 
-# Deploy static content to GitHub Pages
-name: Deploy static content to Pages
+name: Portfolio CI/CD
 
 on:
   push:
     branches: ["master"]
-
+  pull_request:
+    branches: ["master"]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: "pages"
-  cancel-in-progress: false
+  group: portfolio-pages
+  cancel-in-progress: true
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  quality:
+    name: Validate portfolio
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Setup Pages
-        uses: actions/configure-pages@v6
+      - name: Check required files
+        run: |
+          test -s index.html
+          test -s stylesheet.css
+          echo "Required files found."
 
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v5
+      - name: Validate HTML structure and local links
+        run: |
+          python3 <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          import sys
+
+          root = Path(".").resolve()
+          errors = []
+
+          class PortfolioChecker(HTMLParser):
+              def handle_starttag(self, tag, attrs):
+                  for key, value in attrs:
+                      if key not in ("href", "src") or not value:
+                          continue
+
+                      url = urlsplit(value)
+
+                      if url.scheme or url.netloc or value.startswith("#"):
+                          continue
+
+                      target = (root / url.path).resolve()
+
+                      if not target.is_relative_to(root):
+                          errors.append(f"Unsafe path: {value}")
+                      elif not target.exists():
+                          errors.append(f"Missing local file: {value}")
+
+          html = Path("index.html").read_text(encoding="utf-8")
+          checker = PortfolioChecker()
+          checker.feed(html)
+
+          if errors:
+              print("\n".join(errors))
+              sys.exit(1)
+
+          print("HTML parsed successfully.")
+          print("All local links and assets exist.")
+          PY
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: quality
+    if: github.event_name != 'pull_request'
+
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload website artifact
+        uses: actions/upload-pages-artifact@v3
         with:
-          path: '.'
+          path: "."
 
-      - name: Deploy to GitHub Pages
+      - name: Deploy website
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@v4
