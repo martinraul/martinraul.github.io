@@ -70,6 +70,57 @@ jobs:
           print("HTML parsed successfully.")
           print("All local links and assets exist.")
           PY
+        
+      - name: Validate resume PDF
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          import sys
+
+          EXPECTED_RESUME = "data/Martin Racca - Full-Stack Software Engineer.pdf"
+
+          class ResumeLinkChecker(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.resume_links = []
+                  self.in_resume_link = False
+
+              def handle_starttag(self, tag, attrs):
+                  if tag == "a":
+                      attrs = dict(attrs)
+                      self.in_resume_link = "resume" in attrs.get("href", "").lower()
+                      if self.in_resume_link:
+                          self.resume_links.append(attrs.get("href", ""))
+
+              def handle_endtag(self, tag):
+                  if tag == "a":
+                      self.in_resume_link = False
+
+          html = Path("index.html").read_text(encoding="utf-8")
+          checker = ResumeLinkChecker()
+          checker.feed(html)
+
+          if EXPECTED_RESUME not in checker.resume_links:
+              sys.exit("ERROR: Resume link missing or points to the wrong file.")
+
+          resume = Path(EXPECTED_RESUME)
+
+          if not resume.is_file():
+              sys.exit(f"ERROR: Resume PDF not found: {resume}")
+
+          if resume.stat().st_size == 0:
+              sys.exit("ERROR: Resume PDF is empty.")
+
+          with resume.open("rb") as pdf:
+              if not pdf.read(8).startswith(b"%PDF-"):
+                  sys.exit("ERROR: Invalid PDF signature.")
+
+          print("SUCCESS: Resume link verified.")
+          print("SUCCESS: PDF exists and is valid.")
+          print(f"File size: {resume.stat().st_size:,} bytes")
+          PY
+
 
   deploy:
     name: Deploy to GitHub Pages
