@@ -70,7 +70,8 @@ jobs:
           print("HTML parsed successfully.")
           print("All local links and assets exist.")
           PY
-        
+
+      
       - name: Validate resume PDF
         run: |
           python3 <<'PY'
@@ -84,18 +85,24 @@ jobs:
               def __init__(self):
                   super().__init__()
                   self.resume_links = []
-                  self.in_resume_link = False
+                  self.current_href = None
+                  self.current_text = ""
 
               def handle_starttag(self, tag, attrs):
                   if tag == "a":
-                      attrs = dict(attrs)
-                      self.in_resume_link = "resume" in attrs.get("href", "").lower()
-                      if self.in_resume_link:
-                          self.resume_links.append(attrs.get("href", ""))
+                      self.current_href = dict(attrs).get("href")
+                      self.current_text = ""
+
+              def handle_data(self, data):
+                  if self.current_href is not None:
+                      self.current_text += data
 
               def handle_endtag(self, tag):
-                  if tag == "a":
-                      self.in_resume_link = False
+                  if tag == "a" and self.current_href is not None:
+                      if "resume" in self.current_text.lower():
+                          self.resume_links.append(self.current_href)
+                      self.current_href = None
+                      self.current_text = ""
 
           html = Path("index.html").read_text(encoding="utf-8")
           checker = ResumeLinkChecker()
@@ -120,6 +127,8 @@ jobs:
           print("SUCCESS: PDF exists and is valid.")
           print(f"File size: {resume.stat().st_size:,} bytes")
           PY
+
+
 
 
   deploy:
